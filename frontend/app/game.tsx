@@ -27,7 +27,7 @@ import DailyRewardModal from '../src/components/DailyRewardModal';
 import { useGameStore } from '../src/store/gameStore';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
-const BET_OPTIONS = [50, 100, 250, 500, 1000];
+const BET_OPTIONS = [10, 25, 50, 100, 250, 500];
 
 export default function GameScreen() {
   const router = useRouter();
@@ -42,16 +42,16 @@ export default function GameScreen() {
     claimDailyReward,
     checkDailyRewardStatus,
     refreshUser,
-    logout,
+    loadGameConfig,
   } = useGameStore();
 
   const [showWin, setShowWin] = useState(false);
   const [winAmount, setWinAmount] = useState(0);
-  const [isJackpot, setIsJackpot] = useState(false);
+  const [winType, setWinType] = useState('small');
   const [showDailyReward, setShowDailyReward] = useState(false);
 
   const spinButtonScale = useSharedValue(1);
-  const coinPulse = useSharedValue(1);
+  const balancePulse = useSharedValue(1);
 
   useEffect(() => {
     if (!user) {
@@ -59,14 +59,13 @@ export default function GameScreen() {
       return;
     }
 
-    // Check daily reward status
+    loadGameConfig();
     checkDailyRewardStatus();
 
-    // Coin pulse animation
-    coinPulse.value = withRepeat(
+    balancePulse.value = withRepeat(
       withSequence(
-        withTiming(1.1, { duration: 1000 }),
-        withTiming(1, { duration: 1000 })
+        withTiming(1.02, { duration: 1500 }),
+        withTiming(1, { duration: 1500 })
       ),
       -1,
       true
@@ -74,14 +73,13 @@ export default function GameScreen() {
   }, []);
 
   useEffect(() => {
-    // Show daily reward popup if available
     if (dailyRewardStatus?.can_claim) {
       setShowDailyReward(true);
     }
   }, [dailyRewardStatus]);
 
-  const coinStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: coinPulse.value }],
+  const balanceStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: balancePulse.value }],
   }));
 
   const spinButtonStyle = useAnimatedStyle(() => ({
@@ -90,12 +88,13 @@ export default function GameScreen() {
 
   const handleSpin = async () => {
     if (isSpinning || !user) return;
-    if (user.coins < betAmount) {
+    
+    const totalBalance = user.bonus_balance + user.real_balance;
+    if (totalBalance < betAmount) {
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error);
       return;
     }
 
-    // Button press animation
     spinButtonScale.value = withSequence(
       withSpring(0.9, { damping: 10 }),
       withSpring(1, { damping: 15 })
@@ -107,7 +106,7 @@ export default function GameScreen() {
 
     if (result && result.total_win > 0) {
       setWinAmount(result.total_win);
-      setIsJackpot(result.jackpot_hit);
+      setWinType(result.win_type);
       setShowWin(true);
     }
   };
@@ -131,12 +130,9 @@ export default function GameScreen() {
     setBetAmount(amount);
   };
 
-  const handleLogout = async () => {
-    await logout();
-    router.replace('/');
-  };
-
   if (!user) return null;
+
+  const totalBalance = user.bonus_balance + user.real_balance;
 
   return (
     <LinearGradient colors={['#1a0a2a', '#0a0515', '#1a0a2a']} style={styles.container}>
@@ -147,12 +143,13 @@ export default function GameScreen() {
             <Ionicons name="person-circle" size={32} color="#FFD700" />
           </TouchableOpacity>
 
-          <View style={styles.balanceContainer}>
-            <Animated.View style={coinStyle}>
-              <Text style={styles.coinEmoji}>🪙</Text>
+          <TouchableOpacity onPress={() => router.push('/wallet')}>
+            <Animated.View style={[styles.balanceContainer, balanceStyle]}>
+              <Text style={styles.rupeeIcon}>₹</Text>
+              <Text style={styles.balanceText}>{totalBalance.toLocaleString()}</Text>
+              <Ionicons name="chevron-forward" size={16} color="#FFD700" />
             </Animated.View>
-            <Text style={styles.balanceText}>{user.coins.toLocaleString()}</Text>
-          </View>
+          </TouchableOpacity>
 
           <View style={styles.headerRight}>
             <TouchableOpacity
@@ -172,15 +169,22 @@ export default function GameScreen() {
           </View>
         </View>
 
-        {/* Level indicator */}
-        <View style={styles.levelContainer}>
-          <View style={styles.levelBadge}>
-            <Text style={styles.levelText}>LVL {user.level}</Text>
+        {/* Balance breakdown */}
+        <View style={styles.balanceBreakdown}>
+          <View style={styles.balanceItem}>
+            <Text style={styles.balanceLabel}>Bonus</Text>
+            <Text style={styles.balanceValue}>₹{user.bonus_balance}</Text>
           </View>
-          <View style={styles.xpBar}>
-            <View style={[styles.xpFill, { width: `${(user.xp % 100)}%` }]} />
+          <View style={styles.balanceDivider} />
+          <View style={styles.balanceItem}>
+            <Text style={styles.balanceLabel}>Winnings</Text>
+            <Text style={[styles.balanceValue, { color: '#4CAF50' }]}>₹{user.real_balance}</Text>
           </View>
-          <Text style={styles.xpText}>{user.xp} XP</Text>
+          <View style={styles.balanceDivider} />
+          <View style={styles.balanceItem}>
+            <Text style={styles.balanceLabel}>Level</Text>
+            <Text style={styles.balanceValue}>{user.level}</Text>
+          </View>
         </View>
 
         {/* Slot Machine */}
@@ -204,19 +208,19 @@ export default function GameScreen() {
                   style={[
                     styles.betOption,
                     betAmount === amount && styles.betOptionActive,
-                    user.coins < amount && styles.betOptionDisabled,
+                    totalBalance < amount && styles.betOptionDisabled,
                   ]}
                   onPress={() => handleBetChange(amount)}
-                  disabled={user.coins < amount}
+                  disabled={totalBalance < amount}
                 >
                   <Text
                     style={[
                       styles.betOptionText,
                       betAmount === amount && styles.betOptionTextActive,
-                      user.coins < amount && styles.betOptionTextDisabled,
+                      totalBalance < amount && styles.betOptionTextDisabled,
                     ]}
                   >
-                    {amount}
+                    ₹{amount}
                   </Text>
                 </TouchableOpacity>
               ))}
@@ -228,13 +232,13 @@ export default function GameScreen() {
             <TouchableOpacity
               style={[
                 styles.spinButton,
-                (isSpinning || user.coins < betAmount) && styles.spinButtonDisabled,
+                (isSpinning || totalBalance < betAmount) && styles.spinButtonDisabled,
               ]}
               onPress={handleSpin}
-              disabled={isSpinning || user.coins < betAmount}
+              disabled={isSpinning || totalBalance < betAmount}
             >
               <LinearGradient
-                colors={isSpinning ? ['#666', '#444'] : ['#FFD700', '#FF8C00', '#FFD700']}
+                colors={isSpinning ? ['#666', '#444'] : ['#FF6B00', '#FF8C00', '#FFD700']}
                 style={styles.spinGradient}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
@@ -242,10 +246,26 @@ export default function GameScreen() {
                 <Text style={styles.spinButtonText}>
                   {isSpinning ? 'SPINNING...' : 'SPIN'}
                 </Text>
-                <Text style={styles.spinCostText}>-{betAmount} coins</Text>
+                <Text style={styles.spinCostText}>-₹{betAmount}</Text>
               </LinearGradient>
             </TouchableOpacity>
           </Animated.View>
+
+          {/* Add Money Button */}
+          <TouchableOpacity 
+            style={styles.addMoneyButton}
+            onPress={() => router.push('/wallet')}
+          >
+            <LinearGradient
+              colors={['#4CAF50', '#45a049']}
+              style={styles.addMoneyGradient}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 0 }}
+            >
+              <Ionicons name="add-circle" size={20} color="#fff" />
+              <Text style={styles.addMoneyText}>ADD MONEY</Text>
+            </LinearGradient>
+          </TouchableOpacity>
 
           {/* Stats */}
           <View style={styles.statsContainer}>
@@ -255,12 +275,12 @@ export default function GameScreen() {
             </View>
             <View style={styles.statDivider} />
             <View style={styles.statItem}>
-              <Text style={styles.statValue}>{user.total_wins.toLocaleString()}</Text>
+              <Text style={styles.statValue}>₹{user.total_wins.toLocaleString()}</Text>
               <Text style={styles.statLabel}>Total Wins</Text>
             </View>
             <View style={styles.statDivider} />
             <View style={styles.statItem}>
-              <Text style={styles.statValue}>{user.biggest_win.toLocaleString()}</Text>
+              <Text style={styles.statValue}>₹{user.biggest_win.toLocaleString()}</Text>
               <Text style={styles.statLabel}>Best Win</Text>
             </View>
           </View>
@@ -270,7 +290,7 @@ export default function GameScreen() {
         <WinDisplay
           amount={winAmount}
           visible={showWin}
-          isJackpot={isJackpot}
+          winType={winType}
           onComplete={() => setShowWin(false)}
         />
 
@@ -281,7 +301,7 @@ export default function GameScreen() {
           onClaim={handleClaimDailyReward}
           canClaim={dailyRewardStatus?.can_claim || false}
           streakDay={dailyRewardStatus?.streak_day || 1}
-          rewardAmount={dailyRewardStatus?.next_reward || 1000}
+          rewardAmount={dailyRewardStatus?.next_reward || 50}
           timeUntilNext={dailyRewardStatus?.time_until_next || 0}
         />
       </SafeAreaView>
@@ -309,21 +329,24 @@ const styles = StyleSheet.create({
   balanceContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255, 215, 0, 0.1)',
+    backgroundColor: 'rgba(255, 215, 0, 0.15)',
     paddingHorizontal: 15,
     paddingVertical: 8,
     borderRadius: 20,
-    borderWidth: 1,
+    borderWidth: 2,
     borderColor: '#FFD700',
   },
-  coinEmoji: {
-    fontSize: 24,
-    marginRight: 8,
-  },
-  balanceText: {
-    fontSize: 20,
+  rupeeIcon: {
+    fontSize: 18,
     fontWeight: 'bold',
     color: '#FFD700',
+    marginRight: 4,
+  },
+  balanceText: {
+    fontSize: 18,
+    fontWeight: 'bold',
+    color: '#FFD700',
+    marginRight: 5,
   },
   headerRight: {
     flexDirection: 'row',
@@ -351,39 +374,34 @@ const styles = StyleSheet.create({
   leaderboardButton: {
     padding: 5,
   },
-  levelContainer: {
+  balanceBreakdown: {
     flexDirection: 'row',
+    justifyContent: 'center',
     alignItems: 'center',
-    paddingHorizontal: 15,
-    marginBottom: 10,
-    gap: 10,
+    paddingHorizontal: 20,
+    paddingVertical: 8,
+    backgroundColor: 'rgba(42, 26, 58, 0.5)',
+    marginHorizontal: 15,
+    borderRadius: 12,
+    marginBottom: 5,
   },
-  levelBadge: {
-    backgroundColor: '#FFD700',
-    paddingHorizontal: 12,
-    paddingVertical: 4,
-    borderRadius: 10,
-  },
-  levelText: {
-    fontSize: 12,
-    fontWeight: 'bold',
-    color: '#1a0a2a',
-  },
-  xpBar: {
+  balanceItem: {
+    alignItems: 'center',
     flex: 1,
-    height: 8,
-    backgroundColor: '#2a1a3a',
-    borderRadius: 4,
-    overflow: 'hidden',
   },
-  xpFill: {
-    height: '100%',
-    backgroundColor: '#FFD700',
-    borderRadius: 4,
+  balanceLabel: {
+    fontSize: 10,
+    color: '#888',
   },
-  xpText: {
-    fontSize: 12,
-    color: '#DAA520',
+  balanceValue: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    color: '#FFD700',
+  },
+  balanceDivider: {
+    width: 1,
+    height: 25,
+    backgroundColor: '#3a2a4a',
   },
   scrollContent: {
     alignItems: 'center',
@@ -391,29 +409,30 @@ const styles = StyleSheet.create({
   },
   betSection: {
     width: '100%',
-    paddingHorizontal: 20,
-    marginTop: 20,
+    paddingHorizontal: 15,
+    marginTop: 15,
   },
   betLabel: {
-    fontSize: 14,
+    fontSize: 12,
     color: '#DAA520',
     textAlign: 'center',
-    marginBottom: 10,
+    marginBottom: 8,
     letterSpacing: 2,
   },
   betOptions: {
     flexDirection: 'row',
     justifyContent: 'center',
+    flexWrap: 'wrap',
     gap: 8,
   },
   betOption: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
+    paddingHorizontal: 14,
+    paddingVertical: 8,
     borderRadius: 10,
     backgroundColor: '#2a1a3a',
     borderWidth: 1,
     borderColor: '#3a2a4a',
-    minWidth: 60,
+    minWidth: 55,
     alignItems: 'center',
   },
   betOptionActive: {
@@ -424,7 +443,7 @@ const styles = StyleSheet.create({
     opacity: 0.4,
   },
   betOptionText: {
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: '600',
     color: '#DAA520',
   },
@@ -435,15 +454,15 @@ const styles = StyleSheet.create({
     color: '#666',
   },
   spinButtonContainer: {
-    marginTop: 25,
-    width: SCREEN_WIDTH - 80,
+    marginTop: 20,
+    width: SCREEN_WIDTH - 60,
   },
   spinButton: {
     borderRadius: 20,
     overflow: 'hidden',
-    shadowColor: '#FFD700',
+    shadowColor: '#FF6B00',
     shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.5,
+    shadowOpacity: 0.6,
     shadowRadius: 20,
     elevation: 10,
   },
@@ -451,11 +470,11 @@ const styles = StyleSheet.create({
     shadowOpacity: 0,
   },
   spinGradient: {
-    paddingVertical: 18,
+    paddingVertical: 16,
     alignItems: 'center',
   },
   spinButtonText: {
-    fontSize: 28,
+    fontSize: 26,
     fontWeight: 'bold',
     color: '#1a0a2a',
     letterSpacing: 4,
@@ -465,13 +484,31 @@ const styles = StyleSheet.create({
     color: '#1a0a2a',
     opacity: 0.7,
   },
+  addMoneyButton: {
+    marginTop: 15,
+    borderRadius: 12,
+    overflow: 'hidden',
+  },
+  addMoneyGradient: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 25,
+    paddingVertical: 10,
+    gap: 8,
+  },
+  addMoneyText: {
+    fontSize: 14,
+    fontWeight: 'bold',
+    color: '#fff',
+    letterSpacing: 1,
+  },
   statsContainer: {
     flexDirection: 'row',
     justifyContent: 'space-around',
     alignItems: 'center',
-    marginTop: 30,
-    paddingHorizontal: 20,
-    paddingVertical: 15,
+    marginTop: 25,
+    paddingHorizontal: 15,
+    paddingVertical: 12,
     backgroundColor: 'rgba(42, 26, 58, 0.5)',
     borderRadius: 15,
     width: SCREEN_WIDTH - 40,
@@ -481,14 +518,14 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   statValue: {
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: 'bold',
     color: '#FFD700',
   },
   statLabel: {
-    fontSize: 12,
+    fontSize: 11,
     color: '#888',
-    marginTop: 4,
+    marginTop: 2,
   },
   statDivider: {
     width: 1,

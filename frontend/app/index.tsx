@@ -20,10 +20,38 @@ import Animated, {
   withSequence,
   Easing,
 } from 'react-native-reanimated';
+import Svg, { Circle, Path, G, Defs, RadialGradient, Stop, LinearGradient as SvgLinearGradient } from 'react-native-svg';
 import { useGameStore } from '../src/store/gameStore';
 import * as Haptics from 'expo-haptics';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
+
+// Premium Chakra SVG Component
+const ChakraLogo = ({ size = 120 }: { size?: number }) => (
+  <Svg width={size} height={size} viewBox="0 0 100 100">
+    <Defs>
+      <RadialGradient id="chakraGradient" cx="50%" cy="50%" r="50%">
+        <Stop offset="0%" stopColor="#FFD700" />
+        <Stop offset="50%" stopColor="#FF8C00" />
+        <Stop offset="100%" stopColor="#FF4500" />
+      </RadialGradient>
+      <SvgLinearGradient id="spokeGradient" x1="0%" y1="0%" x2="100%" y2="100%">
+        <Stop offset="0%" stopColor="#FFD700" />
+        <Stop offset="100%" stopColor="#FF8C00" />
+      </SvgLinearGradient>
+    </Defs>
+    <Circle cx="50" cy="50" r="45" fill="url(#chakraGradient)" />
+    <Circle cx="50" cy="50" r="38" fill="none" stroke="#1a0a2a" strokeWidth="3" />
+    <Circle cx="50" cy="50" r="15" fill="#1a0a2a" />
+    <Circle cx="50" cy="50" r="10" fill="#FFD700" />
+    {[0, 45, 90, 135, 180, 225, 270, 315].map((angle, i) => (
+      <G key={i} transform={`rotate(${angle}, 50, 50)`}>
+        <Path d="M50,5 L55,20 L50,15 L45,20 Z" fill="url(#spokeGradient)" />
+      </G>
+    ))}
+    <Circle cx="50" cy="50" r="47" fill="none" stroke="#FFD700" strokeWidth="2" opacity="0.5" />
+  </Svg>
+);
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -124,7 +152,7 @@ export default function LoginScreen() {
 
         {/* Animated Chakra */}
         <Animated.View style={[styles.chakraContainer, chakraStyle]}>
-          <Text style={styles.chakraEmoji}>☸️</Text>
+          <ChakraLogo size={120} />
         </Animated.View>
 
         {/* Title */}

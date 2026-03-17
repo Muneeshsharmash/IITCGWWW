@@ -7,93 +7,260 @@ import Animated, {
   withSpring,
   withTiming,
   withRepeat,
+  withDelay,
   Easing,
+  runOnJS,
 } from 'react-native-reanimated';
+import { LinearGradient } from 'expo-linear-gradient';
 import * as Haptics from 'expo-haptics';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
 interface WinDisplayProps {
   amount: number;
   visible: boolean;
-  isJackpot?: boolean;
+  winType: string; // "small", "medium", "big", "mega", "jackpot"
   onComplete?: () => void;
 }
 
-export default function WinDisplay({ amount, visible, isJackpot = false, onComplete }: WinDisplayProps) {
+const Particle = ({ delay, startX, startY }: { delay: number; startX: number; startY: number }) => {
+  const translateY = useSharedValue(0);
+  const translateX = useSharedValue(0);
+  const opacity = useSharedValue(1);
+  const scale = useSharedValue(0);
+  const rotation = useSharedValue(0);
+
+  useEffect(() => {
+    const targetX = (Math.random() - 0.5) * 200;
+    const targetY = (Math.random() - 0.5) * 200 - 100;
+
+    scale.value = withDelay(delay, withSpring(1, { damping: 5 }));
+    translateX.value = withDelay(delay, withTiming(targetX, { duration: 1500, easing: Easing.out(Easing.quad) }));
+    translateY.value = withDelay(delay, withTiming(targetY, { duration: 1500, easing: Easing.out(Easing.quad) }));
+    rotation.value = withDelay(delay, withTiming(360 * (Math.random() > 0.5 ? 1 : -1), { duration: 1500 }));
+    opacity.value = withDelay(delay + 800, withTiming(0, { duration: 700 }));
+  }, []);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [
+      { translateX: translateX.value },
+      { translateY: translateY.value },
+      { scale: scale.value },
+      { rotate: `${rotation.value}deg` },
+    ],
+    opacity: opacity.value,
+  }));
+
+  const emojis = ['✨', '⭐', '💫', '🌟', '💎', '🪙', '🎉'];
+  const randomEmoji = emojis[Math.floor(Math.random() * emojis.length)];
+
+  return (
+    <Animated.View style={[styles.particle, { left: startX, top: startY }, animatedStyle]}>
+      <Text style={styles.particleText}>{randomEmoji}</Text>
+    </Animated.View>
+  );
+};
+
+const CoinRain = () => {
+  const coins = Array.from({ length: 20 }, (_, i) => ({
+    id: i,
+    x: Math.random() * SCREEN_WIDTH,
+    delay: Math.random() * 500,
+  }));
+
+  return (
+    <>
+      {coins.map((coin) => (
+        <FallingCoin key={coin.id} startX={coin.x} delay={coin.delay} />
+      ))}
+    </>
+  );
+};
+
+const FallingCoin = ({ startX, delay }: { startX: number; delay: number }) => {
+  const translateY = useSharedValue(-50);
+  const rotation = useSharedValue(0);
+  const opacity = useSharedValue(1);
+
+  useEffect(() => {
+    translateY.value = withDelay(
+      delay,
+      withTiming(SCREEN_HEIGHT + 100, { duration: 2000 + Math.random() * 1000, easing: Easing.in(Easing.quad) })
+    );
+    rotation.value = withDelay(
+      delay,
+      withRepeat(withTiming(360, { duration: 500 }), -1, false)
+    );
+    opacity.value = withDelay(delay + 1500, withTiming(0, { duration: 500 }));
+  }, []);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: translateY.value }, { rotate: `${rotation.value}deg` }],
+    opacity: opacity.value,
+  }));
+
+  return (
+    <Animated.View style={[styles.fallingCoin, { left: startX }, animatedStyle]}>
+      <Text style={styles.coinText}>🪙</Text>
+    </Animated.View>
+  );
+};
+
+export default function WinDisplay({ amount, visible, winType, onComplete }: WinDisplayProps) {
   const scale = useSharedValue(0);
   const opacity = useSharedValue(0);
   const rotation = useSharedValue(0);
-  const coinY = useSharedValue(50);
+  const glowScale = useSharedValue(1);
+
+  const isJackpot = winType === 'jackpot';
+  const isMega = winType === 'mega';
+  const isBig = winType === 'big';
 
   useEffect(() => {
     if (visible && amount > 0) {
-      // Trigger haptic feedback
+      // Haptic feedback based on win type
       if (isJackpot) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
+        setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy), 200);
+        setTimeout(() => Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy), 400);
+      } else if (isMega || isBig) {
         Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
       } else {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy);
       }
 
-      // Animate in
+      // Entrance animation
       scale.value = withSequence(
-        withSpring(1.2, { damping: 8, stiffness: 100 }),
-        withSpring(1, { damping: 15 })
+        withSpring(1.3, { damping: 6, stiffness: 100 }),
+        withSpring(1, { damping: 10 })
       );
       opacity.value = withTiming(1, { duration: 200 });
-      rotation.value = withSequence(
-        withTiming(-5, { duration: 100 }),
-        withRepeat(withTiming(5, { duration: 200 }), 3, true),
-        withTiming(0, { duration: 100 })
-      );
-      coinY.value = withSequence(
-        withTiming(0, { duration: 300, easing: Easing.out(Easing.back(2)) }),
-        withTiming(50, { duration: 300, easing: Easing.in(Easing.quad) })
+      
+      // Shake animation for big wins
+      if (isBig || isMega || isJackpot) {
+        rotation.value = withSequence(
+          withTiming(-5, { duration: 50 }),
+          withRepeat(withTiming(5, { duration: 100 }), 4, true),
+          withTiming(0, { duration: 50 })
+        );
+      }
+
+      // Pulsing glow
+      glowScale.value = withRepeat(
+        withSequence(
+          withTiming(1.1, { duration: 400 }),
+          withTiming(1, { duration: 400 })
+        ),
+        -1,
+        true
       );
 
-      // Auto hide after delay
+      // Auto hide
+      const hideDelay = isJackpot ? 4000 : isMega ? 3500 : isBig ? 3000 : 2500;
       const timer = setTimeout(() => {
-        opacity.value = withTiming(0, { duration: 300 });
-        scale.value = withTiming(0.5, { duration: 300 });
-        onComplete?.();
-      }, 2500);
+        opacity.value = withTiming(0, { duration: 400 });
+        scale.value = withTiming(0.5, { duration: 400 });
+        setTimeout(() => {
+          onComplete?.();
+        }, 400);
+      }, hideDelay);
 
       return () => clearTimeout(timer);
     } else {
       scale.value = 0;
       opacity.value = 0;
     }
-  }, [visible, amount]);
+  }, [visible, amount, winType]);
 
   const containerStyle = useAnimatedStyle(() => ({
-    transform: [
-      { scale: scale.value },
-      { rotateZ: `${rotation.value}deg` },
-    ],
+    transform: [{ scale: scale.value }, { rotate: `${rotation.value}deg` }],
     opacity: opacity.value,
   }));
 
-  const coinStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: coinY.value }],
+  const glowStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: glowScale.value }],
   }));
 
   if (!visible || amount <= 0) return null;
 
+  const getWinLabel = () => {
+    switch (winType) {
+      case 'jackpot':
+        return '🎰 JACKPOT! 🎰';
+      case 'mega':
+        return '🔥 MEGA WIN! 🔥';
+      case 'big':
+        return '⭐ BIG WIN! ⭐';
+      case 'medium':
+        return '✨ NICE WIN! ✨';
+      default:
+        return '💰 YOU WIN! 💰';
+    }
+  };
+
+  const getGradientColors = (): [string, string, string] => {
+    switch (winType) {
+      case 'jackpot':
+        return ['#FF0000', '#FF4500', '#FF6347'];
+      case 'mega':
+        return ['#9400D3', '#8A2BE2', '#9932CC'];
+      case 'big':
+        return ['#FFD700', '#FFA500', '#FF8C00'];
+      default:
+        return ['#4CAF50', '#45a049', '#3d8b40'];
+    }
+  };
+
+  const particles = Array.from({ length: isBig || isMega || isJackpot ? 30 : 15 }, (_, i) => ({
+    id: i,
+    delay: i * 30,
+    x: SCREEN_WIDTH / 2,
+    y: SCREEN_HEIGHT / 2,
+  }));
+
   return (
     <View style={styles.overlay}>
+      {/* Coin rain for big wins */}
+      {(isBig || isMega || isJackpot) && <CoinRain />}
+
+      {/* Particles */}
+      {particles.map((p) => (
+        <Particle key={p.id} delay={p.delay} startX={p.x} startY={p.y} />
+      ))}
+
       <Animated.View style={[styles.container, containerStyle]}>
-        <View style={[styles.winBox, isJackpot && styles.jackpotBox]}>
-          <Text style={styles.winLabel}>
-            {isJackpot ? '🎊 JACKPOT! 🎊' : '✨ YOU WIN! ✨'}
+        {/* Glow effect */}
+        <Animated.View style={[styles.glow, glowStyle]}>
+          <LinearGradient
+            colors={['transparent', ...getGradientColors(), 'transparent']}
+            style={styles.glowGradient}
+          />
+        </Animated.View>
+
+        <LinearGradient colors={['#2a1a4a', '#1a0a2a', '#2a1a4a']} style={styles.winBox}>
+          {/* Border glow */}
+          <View style={[styles.borderGlow, { borderColor: getGradientColors()[0] }]} />
+
+          <Text style={styles.winLabel}>{getWinLabel()}</Text>
+
+          <View style={styles.amountContainer}>
+            <Text style={styles.rupeeSymbol}>₹</Text>
+            <Text style={[styles.winAmount, { color: getGradientColors()[0] }]}>
+              {amount.toLocaleString()}
+            </Text>
+          </View>
+
+          <LinearGradient
+            colors={getGradientColors()}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 0 }}
+            style={styles.divider}
+          />
+
+          <Text style={styles.subText}>
+            {isJackpot ? 'CONGRATULATIONS!' : 'Added to your balance'}
           </Text>
-          <Animated.View style={coinStyle}>
-            <Text style={styles.coinEmoji}>🪙</Text>
-          </Animated.View>
-          <Text style={[styles.winAmount, isJackpot && styles.jackpotAmount]}>
-            +{amount.toLocaleString()}
-          </Text>
-          <Text style={styles.coinsText}>COINS</Text>
-        </View>
+        </LinearGradient>
       </Animated.View>
     </View>
   );
@@ -108,57 +275,91 @@ const styles = StyleSheet.create({
     bottom: 0,
     justifyContent: 'center',
     alignItems: 'center',
-    backgroundColor: 'rgba(0,0,0,0.7)',
+    backgroundColor: 'rgba(0,0,0,0.85)',
     zIndex: 100,
   },
   container: {
     alignItems: 'center',
+    position: 'relative',
+  },
+  glow: {
+    position: 'absolute',
+    width: 350,
+    height: 350,
+    borderRadius: 175,
+    opacity: 0.5,
+  },
+  glowGradient: {
+    flex: 1,
+    borderRadius: 175,
   },
   winBox: {
-    backgroundColor: '#1a0a2a',
-    borderRadius: 25,
-    padding: 30,
+    borderRadius: 30,
+    padding: 35,
     alignItems: 'center',
-    borderWidth: 4,
-    borderColor: '#FFD700',
-    shadowColor: '#FFD700',
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: 0.8,
-    shadowRadius: 30,
-    elevation: 20,
-    minWidth: 250,
+    minWidth: 300,
+    position: 'relative',
+    overflow: 'hidden',
   },
-  jackpotBox: {
-    borderColor: '#FF4500',
-    shadowColor: '#FF4500',
+  borderGlow: {
+    position: 'absolute',
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 30,
+    borderWidth: 4,
   },
   winLabel: {
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: 'bold',
     color: '#FFD700',
-    marginBottom: 10,
+    marginBottom: 15,
     letterSpacing: 2,
-  },
-  coinEmoji: {
-    fontSize: 60,
-  },
-  winAmount: {
-    fontSize: 48,
-    fontWeight: 'bold',
-    color: '#FFD700',
-    marginTop: 10,
     textShadowColor: '#FFD700',
     textShadowOffset: { width: 0, height: 0 },
     textShadowRadius: 10,
   },
-  jackpotAmount: {
-    color: '#FF4500',
-    textShadowColor: '#FF4500',
+  amountContainer: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
   },
-  coinsText: {
-    fontSize: 16,
-    color: '#DAA520',
-    fontWeight: '600',
-    letterSpacing: 4,
+  rupeeSymbol: {
+    fontSize: 30,
+    fontWeight: 'bold',
+    color: '#FFD700',
+    marginRight: 5,
+    marginTop: 5,
+  },
+  winAmount: {
+    fontSize: 56,
+    fontWeight: 'bold',
+    textShadowColor: '#FFD700',
+    textShadowOffset: { width: 0, height: 0 },
+    textShadowRadius: 15,
+  },
+  divider: {
+    width: '80%',
+    height: 4,
+    borderRadius: 2,
+    marginVertical: 15,
+  },
+  subText: {
+    fontSize: 14,
+    color: '#888',
+    letterSpacing: 1,
+  },
+  particle: {
+    position: 'absolute',
+  },
+  particleText: {
+    fontSize: 24,
+  },
+  fallingCoin: {
+    position: 'absolute',
+    top: 0,
+  },
+  coinText: {
+    fontSize: 30,
   },
 });
